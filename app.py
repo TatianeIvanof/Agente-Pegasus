@@ -6,22 +6,26 @@ import pandas as pd
 st.set_page_config(page_title="Agente Corporativo - Santos Pegasus", page_icon="🤖")
 
 st.title("🤖 Agente Corporativo - Santos Pegasus Soluciones")
-st.write("Base de conhecimento centralizada de RH, Financeiro, Jurídico e Engenharia.")
+st.write("Base de conhecimento centralizada")
 
-# Configuração da chave da API Groq na barra lateral
-groq_api_key = st.sidebar.text_input("Insira sua Groq API Key:", type="password")
+# Busca a chave primeiro nos Secrets da Nuvem do Streamlit, depois no campo da sidebar
+groq_api_key = st.secrets.get("GROQ_API_KEY", "")
+if not groq_api_key:
+    groq_api_key = st.sidebar.text_input("Insira sua Groq API Key:", type="password")
 
 if not groq_api_key:
-    st.info("Por favor, insira sua chave da API Groq na barra lateral para começar.", icon="🔑")
+    st.info("Por favor, insira sua chave da API Groq para começar.", icon="🔑")
     st.stop()
 
-# Inicializa o cliente da Groq
 client = Groq(api_key=groq_api_key)
 
-# Upload do documento pelo usuário (PDF ou CSV)
-uploaded_file = st.sidebar.file_uploader("Carregue o documento corporativo (PDF ou CSV)", type=["pdf", "csv"])
+# Upload de MÚLTIPLOS arquivos pelo usuário
+uploaded_files = st.sidebar.file_uploader(
+    "Carregue os documentos corporativos (PDF ou CSV)", 
+    type=["pdf", "csv"], 
+    accept_multiple_files=True
+)
 
-# Função para extrair texto do PDF
 def extract_pdf_text(file):
     reader = PyPDF2.PdfReader(file)
     text = ""
@@ -31,31 +35,37 @@ def extract_pdf_text(file):
             text += extracted + "\n"
     return text
 
-# Extração e leitura do contexto
+# Extração e consolidação do contexto de todos os arquivos anexados
 context_text = ""
-if uploaded_file is not None:
-    file_type = uploaded_file.name.split('.')[-1].lower()
-    try:
-        if file_type == "pdf":
-            context_text = extract_pdf_text(uploaded_file)
-        elif file_type == "csv":
-            df = pd.read_csv(uploaded_file)
-            context_text = df.to_string()
-        st.sidebar.success(f"Arquivo '{uploaded_file.name}' carregado e processado com sucesso!")
-    except Exception as e:
-        st.sidebar.error(f"Erro ao processar arquivo: {e}")
+loaded_file_names = []
 
-# Histórico de conversas da sessão
+if uploaded_files:
+    for file in uploaded_files:
+        file_type = file.name.split('.')[-1].lower()
+        try:
+            context_text += f"\n--- INÍCIO DO DOCUMENTO: {file.name} ---\n"
+            if file_type == "pdf":
+                context_text += extract_pdf_text(file)
+            elif file_type == "csv":
+                df = pd.read_csv(file)
+                context_text += df.to_string()
+            context_text += f"\n--- FIM DO DOCUMENTO: {file.name} ---\n"
+            loaded_file_names.append(file.name)
+        except Exception as e:
+            st.sidebar.error(f"Erro ao processar '{file.name}': {e}")
+            
+    if loaded_file_names:
+        st.sidebar.success(f"{len(loaded_file_names)} arquivo(s) carregado(s) com sucesso!")
+
+# Histórico de conversas
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Exibe mensagens anteriores no chat
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Entrada de pergunta do colaborador
-if prompt := st.chat_input("Faça sua pergunta sobre o documento ou diretrizes da empresa:"):
+if prompt := st.chat_input("Faça sua pergunta sobre os documentos ou diretrizes da empresa:"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
@@ -65,13 +75,12 @@ if prompt := st.chat_input("Faça sua pergunta sobre o documento ou diretrizes d
             try:
                 system_prompt = (
                     "Você é o Agente Corporativo da empresa Santos Pegasus Soluciones.\n"
-                    "Responda às dúvidas dos colaboradores estritamente com base no contexto do documento fornecido abaixo.\n"
+                    "Responda às dúvidas estritamente com base no contexto dos documentos fornecidos abaixo.\n"
                     "Se a informação não estiver presente no contexto, responda exatamente: "
                     "'Não encontrei essa informação nos documentos disponíveis. Entre em contato com a área responsável (RH, Financeiro, Jurídico ou Engenharia).'\n\n"
-                    f"--- CONTEXTO DO DOCUMENTO ---\n{context_text[:15000]}" # Limita caracteres se for muito longo
+                    f"--- CONTEXTO DOS DOCUMENTOS ---\n{context_text[:25000]}"
                 )
 
-                # Chamada da API Groq com Llama 3.3 70B
                 chat_completion = client.chat.completions.create(
                     messages=[
                         {"role": "system", "content": system_prompt},
@@ -84,8 +93,8 @@ if prompt := st.chat_input("Faça sua pergunta sobre o documento ou diretrizes d
                 response_text = chat_completion.choices[0].message.content
                 st.markdown(response_text)
 
-                if uploaded_file:
-                    st.caption(f"📄 **Fonte consultada:** {uploaded_file.name}")
+                if loaded_file_names:
+                    st.caption(f"📄 **Fontes consultadas:** {', '.join(loaded_file_names)}")
 
                 st.session_state.messages.append({"role": "assistant", "content": response_text})
 
