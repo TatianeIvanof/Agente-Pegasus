@@ -86,7 +86,7 @@ if prompt := st.chat_input("Faça sua pergunta sobre os documentos ou diretrizes
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": prompt}
                     ],
-                    model="llama-3.1-70b-versatile",
+                    model="llama-3.1-8b-instant",
                     temperature=0.2,
                 )
 
